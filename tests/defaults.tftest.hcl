@@ -468,3 +468,68 @@ run "warns_when_there_is_nothing_to_build" {
 
   expect_failures = [check.has_kms_keys]
 }
+
+# IAM writes "everyone" as the string "*". A map with a key of * is refused by AWS.
+run "writes_everyone_as_a_star" {
+  command = plan
+
+  variables {
+    kms_keys = {
+      "kms-ldo-euw2-tst-001" = {
+        policy_statements = [{
+          sid        = "AllowUseThroughS3InThisAccount"
+          actions    = ["kms:Decrypt", "kms:GenerateDataKey*"]
+          principals = [{ type = "*", identifiers = ["*"] }]
+          conditions = [
+            { test = "StringEquals", variable = "kms:CallerAccount", values = ["000000000000"] },
+            { test = "StringEquals", variable = "kms:ViaService", values = ["s3.eu-west-2.amazonaws.com"] },
+          ]
+        }]
+      }
+    }
+  }
+
+  assert {
+    condition     = jsondecode(aws_kms_key.this["kms-ldo-euw2-tst-001"].policy).Statement[1].Principal == "*"
+    error_message = "A principal of type * should be written as the string \"*\"."
+  }
+
+  assert {
+    condition     = jsondecode(aws_kms_key.this["kms-ldo-euw2-tst-001"].policy).Statement[1].Condition.StringEquals["kms:CallerAccount"] == ["000000000000"]
+    error_message = "The conditions that narrow everyone should still be written."
+  }
+}
+
+run "refuses_a_principal_type_iam_does_not_have" {
+  command = plan
+
+  variables {
+    kms_keys = {
+      "kms-ldo-euw2-tst-001" = {
+        policy_statements = [{ actions = ["kms:Decrypt"], principals = [{ type = "Role", identifiers = ["arn:aws:iam::111111111111:role/example"] }] }]
+      }
+    }
+  }
+
+  expect_failures = [var.kms_keys]
+}
+
+run "refuses_everyone_mixed_with_other_principals" {
+  command = plan
+
+  variables {
+    kms_keys = {
+      "kms-ldo-euw2-tst-001" = {
+        policy_statements = [{
+          actions = ["kms:Decrypt"]
+          principals = [
+            { type = "*", identifiers = ["*"] },
+            { type = "AWS", identifiers = ["arn:aws:iam::111111111111:root"] },
+          ]
+        }]
+      }
+    }
+  }
+
+  expect_failures = [var.kms_keys]
+}

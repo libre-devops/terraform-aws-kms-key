@@ -50,11 +50,15 @@ locals {
       Statement = concat([local.account_statement], [
         for s in key.policy_statements : merge(
           s.sid == null ? {} : { Sid = s.sid },
-          {
-            Effect = s.effect
+          { Effect = s.effect },
+          # IAM writes "everyone" as the string "*", not as a kind of principal.
+          anytrue([for p in s.principals : p.type == "*"]) ? { Principal = "*" } : {},
+          anytrue([for p in s.principals : p.type == "*"]) ? {} : {
             Principal = {
               for type in distinct(s.principals[*].type) : type => flatten([for p in s.principals : p.identifiers if p.type == type])
             }
+          },
+          {
             Action   = s.actions
             Resource = s.resources
           },
