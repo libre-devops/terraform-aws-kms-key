@@ -140,7 +140,7 @@ e2e stack="minimal":
     }
 
     $path = 'examples/{{ stack }}'
-    $key = 'terraform-aws-kms-key-{{ stack }}.tfstate'
+    $key = 'terraform-aws-kms-key-examples-{{ stack }}.tfstate'
 
     Invoke-LdoTerraformFmtCheck -CodePath $path
     Invoke-LdoTerraformInit -CodePath $path -InitArgs @(
@@ -182,7 +182,7 @@ _run op stack ws:
     }
 
     $path = 'examples/{{ stack }}'
-    $key = 'terraform-aws-kms-key-{{ stack }}.tfstate'
+    $key = 'terraform-aws-kms-key-examples-{{ stack }}.tfstate'
 
     Invoke-LdoTerraformFmtCheck -CodePath $path
     Invoke-LdoTerraformInit -CodePath $path -InitArgs @(
