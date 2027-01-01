@@ -467,6 +467,11 @@ run "warns_when_there_is_nothing_to_build" {
   }
 
   expect_failures = [check.has_kms_keys]
+
+  assert {
+    condition     = length(output.use_policy_json_by_key) == 0 && length(output.decrypt_policy_json_by_key) == 0
+    error_message = "With no keys there is no policy to write."
+  }
 }
 
 # IAM writes "everyone" as the string "*". A map with a key of * is refused by AWS.

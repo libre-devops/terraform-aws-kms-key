@@ -1,12 +1,19 @@
 data "aws_caller_identity" "current" {}
 
+# The role or user Terraform is running as, without the session's name: who may assume the decrypter
+# below.
+data "aws_iam_session_context" "current" {
+  arn = data.aws_caller_identity.current.arn
+}
+
 locals {
   region = lookup(var.regions, var.loc, "eu-west-2")
 
-  rg_name       = "rg-${var.short}-${var.loc}-${terraform.workspace}-kms-001"
-  key_name      = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-001"
-  logs_key_name = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-002"
-  sign_key_name = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-003"
+  rg_name        = "rg-${var.short}-${var.loc}-${terraform.workspace}-kms-001"
+  key_name       = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-001"
+  logs_key_name  = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-002"
+  sign_key_name  = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-003"
+  decrypter_role = "role-${var.short}-${terraform.workspace}-kms-decrypt"
 }
 
 # Tags first, then the resource group whose tags put the keys in it.
@@ -87,6 +94,24 @@ module "kms" {
       description              = "Signing key for ${var.short} in ${terraform.workspace}."
       key_usage                = "SIGN_VERIFY"
       customer_master_key_spec = "ECC_NIST_P256"
+    }
+  }
+}
+
+# A role that holds the decrypt policy of the first key and nothing else, which is all that a workload
+# needs to read what was encrypted with it. Whoever runs this apply may assume it. The self-test does,
+# to show that the policy is enough and lets through nothing else.
+module "iam_role" {
+  source  = "libre-devops/iam-role/aws"
+  version = "~> 6.0"
+
+  tags = module.rg.tags[local.rg_name]
+
+  roles = {
+    (local.decrypter_role) = {
+      description     = "Decrypts with ${local.key_name}, and nothing else."
+      trust           = { aws_principals = [data.aws_iam_session_context.current.issuer_arn] }
+      inline_policies = { decrypt-data = { json = module.kms.decrypt_policy_json_by_key[local.key_name] } }
     }
   }
 }

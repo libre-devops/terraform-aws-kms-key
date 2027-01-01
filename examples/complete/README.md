@@ -15,8 +15,9 @@
 # Complete example
 
 Three keys in a resource group: an encryption key with its own rotation period and a second alias,
-a key whose policy lets CloudWatch Logs use it, and a signing key. The environment comes from the
-Terraform workspace (`terraform.workspace`), not a variable. Run it with
+a key whose policy lets CloudWatch Logs use it, and a signing key. A role holds the module's decrypt
+policy for the first key and nothing else, and whoever applies the example may assume it. The
+environment comes from the Terraform workspace (`terraform.workspace`), not a variable. Run it with
 `just e2e complete`, which applies the stack then always destroys it.
 
 [![Terraform Registry](https://img.shields.io/badge/registry-libre--devops-7B42BC?logo=terraform&logoColor=white)](https://registry.terraform.io/namespaces/libre-devops)
@@ -27,13 +28,20 @@ Terraform workspace (`terraform.workspace`), not a variable. Run it with
 ```hcl
 data "aws_caller_identity" "current" {}
 
+# The role or user Terraform is running as, without the session's name: who may assume the decrypter
+# below.
+data "aws_iam_session_context" "current" {
+  arn = data.aws_caller_identity.current.arn
+}
+
 locals {
   region = lookup(var.regions, var.loc, "eu-west-2")
 
-  rg_name       = "rg-${var.short}-${var.loc}-${terraform.workspace}-kms-001"
-  key_name      = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-001"
-  logs_key_name = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-002"
-  sign_key_name = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-003"
+  rg_name        = "rg-${var.short}-${var.loc}-${terraform.workspace}-kms-001"
+  key_name       = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-001"
+  logs_key_name  = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-002"
+  sign_key_name  = "kms-${var.short}-${var.loc}-${terraform.workspace}-kms-003"
+  decrypter_role = "role-${var.short}-${terraform.workspace}-kms-decrypt"
 }
 
 # Tags first, then the resource group whose tags put the keys in it.
@@ -117,6 +125,24 @@ module "kms" {
     }
   }
 }
+
+# A role that holds the decrypt policy of the first key and nothing else, which is all that a workload
+# needs to read what was encrypted with it. Whoever runs this apply may assume it. The self-test does,
+# to show that the policy is enough and lets through nothing else.
+module "iam_role" {
+  source  = "libre-devops/iam-role/aws"
+  version = "~> 6.0"
+
+  tags = module.rg.tags[local.rg_name]
+
+  roles = {
+    (local.decrypter_role) = {
+      description     = "Decrypts with ${local.key_name}, and nothing else."
+      trust           = { aws_principals = [data.aws_iam_session_context.current.issuer_arn] }
+      inline_policies = { decrypt-data = { json = module.kms.decrypt_policy_json_by_key[local.key_name] } }
+    }
+  }
+}
 ```
 
 ## Requirements
@@ -136,6 +162,7 @@ module "kms" {
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| <a name="module_iam_role"></a> [iam\_role](#module\_iam\_role) | libre-devops/iam-role/aws | ~> 6.0 |
 | <a name="module_kms"></a> [kms](#module\_kms) | ../../ | n/a |
 | <a name="module_rg"></a> [rg](#module\_rg) | libre-devops/resource-group/aws | ~> 6.0 |
 | <a name="module_tags"></a> [tags](#module\_tags) | libre-devops/tags/aws | ~> 6.0 |
@@ -145,6 +172,7 @@ module "kms" {
 | Name | Type |
 | ---- | ---- |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
+| [aws_iam_session_context.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_session_context) | data source |
 
 ## Inputs
 
@@ -163,5 +191,9 @@ module "kms" {
 | <a name="output_alias_names"></a> [alias\_names](#output\_alias\_names) | Map of key name to its alias. |
 | <a name="output_aliases"></a> [aliases](#output\_aliases) | Every alias, with the key it points at. |
 | <a name="output_arns"></a> [arns](#output\_arns) | Map of key name to ARN. |
+| <a name="output_data_key_name"></a> [data\_key\_name](#output\_data\_key\_name) | Name of the key that the decrypter role decrypts with. |
+| <a name="output_decrypt_policy_json_by_key"></a> [decrypt\_policy\_json\_by\_key](#output\_decrypt\_policy\_json\_by\_key) | Map of key name to the IAM policy of whoever decrypts with that key. |
+| <a name="output_decrypter_role_name"></a> [decrypter\_role\_name](#output\_decrypter\_role\_name) | Name of the role that holds the decrypt policy of the first key and nothing else. |
+| <a name="output_logs_key_name"></a> [logs\_key\_name](#output\_logs\_key\_name) | Name of the key that CloudWatch Logs uses, which the decrypter role cannot use. |
 | <a name="output_rotation_enabled"></a> [rotation\_enabled](#output\_rotation\_enabled) | Map of key name to whether the key rotates. |
 <!-- END_TF_DOCS -->

@@ -15,8 +15,9 @@
 # Complete example
 
 Three keys in a resource group: an encryption key with its own rotation period and a second alias,
-a key whose policy lets CloudWatch Logs use it, and a signing key. The environment comes from the
-Terraform workspace (`terraform.workspace`), not a variable. Run it with
+a key whose policy lets CloudWatch Logs use it, and a signing key. A role holds the module's decrypt
+policy for the first key and nothing else, and whoever applies the example may assume it. The
+environment comes from the Terraform workspace (`terraform.workspace`), not a variable. Run it with
 `just e2e complete`, which applies the stack then always destroys it.
 
 [![Terraform Registry](https://img.shields.io/badge/registry-libre--devops-7B42BC?logo=terraform&logoColor=white)](https://registry.terraform.io/namespaces/libre-devops)

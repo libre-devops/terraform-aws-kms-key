@@ -4,7 +4,8 @@
 #
 # A key with no policy input gets the policy AWS writes itself, which lets the account decide who
 # uses the key through IAM. policy_statements adds to that one, for what IAM cannot grant (an AWS
-# service or another account); policy replaces it whole.
+# service or another account); policy replaces it whole. The module also writes the IAM policies of
+# whoever uses a key.
 
 # Read only when a policy is built here, so a key without policy_statements asks AWS nothing.
 data "aws_caller_identity" "current" {
@@ -72,6 +73,15 @@ locals {
         )
       ])
     }) if length(key.policy_statements) > 0
+  }
+
+  # What the holder of a key's use policy may do with it, for the keys that encrypt. Only a symmetric
+  # key makes data keys, which is how a service or the AWS Encryption SDK encrypts.
+  use_actions = {
+    for name, key in var.kms_keys : name => concat(
+      ["kms:Decrypt", "kms:Encrypt"],
+      key.customer_master_key_spec == "SYMMETRIC_DEFAULT" ? ["kms:GenerateDataKey"] : []
+    ) if key.key_usage == "ENCRYPT_DECRYPT"
   }
 }
 

@@ -45,7 +45,39 @@ Who can use a key is settled in one of three ways (one for each key):
 
 The outputs are maps by key name. `arns` is what other modules take as a KMS key; `alias_names`,
 `key_ids`, `rotation_enabled`, `regions` and `tags` describe the keys, and `aliases` lists every
-alias with the key it points at.
+alias with the key it points at. `use_policy_json_by_key` and `decrypt_policy_json_by_key` are the IAM
+policies of [who can use a key](#who-can-use-a-key).
+
+### Who can use a key
+
+Each key that encrypts has two IAM policies among the outputs. Give one to a role in the key's account
+as an inline policy, as in [Usage](#usage).
+
+| Output | Allows, on that key only |
+|--------|--------------------------|
+| `use_policy_json_by_key` | `kms:Encrypt` and `kms:Decrypt`, and `kms:GenerateDataKey` on a symmetric key |
+| `decrypt_policy_json_by_key` | `kms:Decrypt` |
+
+- A policy is worth what the key's own policy leaves to IAM. The default policy and `policy_statements`
+  leave all of it, through the statement for the account.
+  [Without that statement](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-default-allow-root-enable-iam)
+  an IAM policy that allows access does nothing, so with a `policy` of your own keep the statement, or
+  name the role in the key policy.
+- The [AWS Encryption SDK](https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/use-kms-keyring.html#kms-keyring-permissions)
+  encrypts with a data key, which takes `kms:GenerateDataKey`. Only a
+  [symmetric key](https://docs.aws.amazon.com/kms/latest/APIReference/API_GenerateDataKey.html) makes one.
+- Neither policy manages the key, describes it, re-encrypts with it or
+  [creates grants](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-service-integration),
+  which some AWS services need from whoever attaches an encrypted resource.
+- A key that signs, makes HMACs or agrees on keys has neither policy, because it
+  [does not encrypt](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-users-crypto).
+- The policies name the key by its ARN, [as IAM asks](https://docs.aws.amazon.com/kms/latest/developerguide/cmks-in-iam-policies.html),
+  so they are known after the first apply. They do not cover a replica in another Region, which
+  [has an ARN of its own](https://docs.aws.amazon.com/kms/latest/developerguide/multi-region-keys-auth.html).
+- To read a bucket or a secret, take the read policy of
+  [terraform-aws-s3-bucket](https://github.com/libre-devops/terraform-aws-s3-bucket) or
+  [terraform-aws-secrets-manager-secret](https://github.com/libre-devops/terraform-aws-secrets-manager-secret).
+  It covers the key too, and only through that service.
 
 ### Cost
 
@@ -70,6 +102,7 @@ aws kms enable-key --key-id <key id>
 |-------|-----|-------|
 | Azure Key Vault (keys) | AWS KMS | A Key Vault key lives in a vault, which holds the access model, the network rules and the soft delete settings. A KMS key stands on its own in a region, with its own key policy and its own wait before deletion: 7 to 30 days, where Key Vault keeps a deleted key for 7 to 90. |
 | Azure Key Vault Managed HSM | AWS CloudHSM (as an AWS KMS custom key store) | `custom_key_store_id` puts a key in a store that exists. This module does not create the store. |
+| Key Vault Crypto User role assignment | An IAM policy on the user's role | `use_policy_json_by_key` and `decrypt_policy_json_by_key`. |
 | Azure Key Vault (secrets) | AWS Secrets Manager | Not in this module. |
 | Azure Key Vault (certificates) | AWS Certificate Manager | Not in this module. |
 
@@ -98,6 +131,15 @@ module "next" {
 }
 ```
 
+A role that decrypts with the key, here with
+[terraform-aws-iam-role](https://github.com/libre-devops/terraform-aws-iam-role):
+
+```hcl
+      inline_policies = {
+        decrypt = { json = module.kms.decrypt_policy_json_by_key[local.key_name] }
+      }
+```
+
 A key that an AWS service uses needs a statement for that service, since IAM cannot grant one:
 
 ```hcl
@@ -115,8 +157,8 @@ A key that an AWS service uses needs a statement for that service, since IAM can
 ## Examples
 
 - [`examples/minimal`](./examples/minimal) - one key, required inputs only.
-- [`examples/complete`](./examples/complete) - an encryption key, a key CloudWatch Logs uses and a
-  signing key, in a resource group.
+- [`examples/complete`](./examples/complete) - an encryption key with a role that decrypts with it, a
+  key CloudWatch Logs uses and a signing key, in a resource group.
 
 ## Terraform policy
 

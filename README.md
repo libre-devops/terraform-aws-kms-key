@@ -45,7 +45,39 @@ Who can use a key is settled in one of three ways (one for each key):
 
 The outputs are maps by key name. `arns` is what other modules take as a KMS key; `alias_names`,
 `key_ids`, `rotation_enabled`, `regions` and `tags` describe the keys, and `aliases` lists every
-alias with the key it points at.
+alias with the key it points at. `use_policy_json_by_key` and `decrypt_policy_json_by_key` are the IAM
+policies of [who can use a key](#who-can-use-a-key).
+
+### Who can use a key
+
+Each key that encrypts has two IAM policies among the outputs. Give one to a role in the key's account
+as an inline policy, as in [Usage](#usage).
+
+| Output | Allows, on that key only |
+|--------|--------------------------|
+| `use_policy_json_by_key` | `kms:Encrypt` and `kms:Decrypt`, and `kms:GenerateDataKey` on a symmetric key |
+| `decrypt_policy_json_by_key` | `kms:Decrypt` |
+
+- A policy is worth what the key's own policy leaves to IAM. The default policy and `policy_statements`
+  leave all of it, through the statement for the account.
+  [Without that statement](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-default-allow-root-enable-iam)
+  an IAM policy that allows access does nothing, so with a `policy` of your own keep the statement, or
+  name the role in the key policy.
+- The [AWS Encryption SDK](https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/use-kms-keyring.html#kms-keyring-permissions)
+  encrypts with a data key, which takes `kms:GenerateDataKey`. Only a
+  [symmetric key](https://docs.aws.amazon.com/kms/latest/APIReference/API_GenerateDataKey.html) makes one.
+- Neither policy manages the key, describes it, re-encrypts with it or
+  [creates grants](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-service-integration),
+  which some AWS services need from whoever attaches an encrypted resource.
+- A key that signs, makes HMACs or agrees on keys has neither policy, because it
+  [does not encrypt](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-users-crypto).
+- The policies name the key by its ARN, [as IAM asks](https://docs.aws.amazon.com/kms/latest/developerguide/cmks-in-iam-policies.html),
+  so they are known after the first apply. They do not cover a replica in another Region, which
+  [has an ARN of its own](https://docs.aws.amazon.com/kms/latest/developerguide/multi-region-keys-auth.html).
+- To read a bucket or a secret, take the read policy of
+  [terraform-aws-s3-bucket](https://github.com/libre-devops/terraform-aws-s3-bucket) or
+  [terraform-aws-secrets-manager-secret](https://github.com/libre-devops/terraform-aws-secrets-manager-secret).
+  It covers the key too, and only through that service.
 
 ### Cost
 
@@ -70,6 +102,7 @@ aws kms enable-key --key-id <key id>
 |-------|-----|-------|
 | Azure Key Vault (keys) | AWS KMS | A Key Vault key lives in a vault, which holds the access model, the network rules and the soft delete settings. A KMS key stands on its own in a region, with its own key policy and its own wait before deletion: 7 to 30 days, where Key Vault keeps a deleted key for 7 to 90. |
 | Azure Key Vault Managed HSM | AWS CloudHSM (as an AWS KMS custom key store) | `custom_key_store_id` puts a key in a store that exists. This module does not create the store. |
+| Key Vault Crypto User role assignment | An IAM policy on the user's role | `use_policy_json_by_key` and `decrypt_policy_json_by_key`. |
 | Azure Key Vault (secrets) | AWS Secrets Manager | Not in this module. |
 | Azure Key Vault (certificates) | AWS Certificate Manager | Not in this module. |
 
@@ -98,6 +131,15 @@ module "next" {
 }
 ```
 
+A role that decrypts with the key, here with
+[terraform-aws-iam-role](https://github.com/libre-devops/terraform-aws-iam-role):
+
+```hcl
+      inline_policies = {
+        decrypt = { json = module.kms.decrypt_policy_json_by_key[local.key_name] }
+      }
+```
+
 A key that an AWS service uses needs a statement for that service, since IAM cannot grant one:
 
 ```hcl
@@ -115,8 +157,8 @@ A key that an AWS service uses needs a statement for that service, since IAM can
 ## Examples
 
 - [`examples/minimal`](./examples/minimal) - one key, required inputs only.
-- [`examples/complete`](./examples/complete) - an encryption key, a key CloudWatch Logs uses and a
-  signing key, in a resource group.
+- [`examples/complete`](./examples/complete) - an encryption key with a role that decrypts with it, a
+  key CloudWatch Logs uses and a signing key, in a resource group.
 
 ## Terraform policy
 
@@ -217,9 +259,11 @@ No modules.
 | <a name="output_alias_names"></a> [alias\_names](#output\_alias\_names) | Map of key name to its own alias name (alias/<name>), which other resources accept in place of the key id. |
 | <a name="output_aliases"></a> [aliases](#output\_aliases) | Every alias, keyed "<key name>\|<alias>", with its name, ARN and the key it points at. |
 | <a name="output_arns"></a> [arns](#output\_arns) | Map of key name to the key's ARN. This is what other modules take as a KMS key. |
+| <a name="output_decrypt_policy_json_by_key"></a> [decrypt\_policy\_json\_by\_key](#output\_decrypt\_policy\_json\_by\_key) | Map of key name to an IAM policy, as JSON, that lets its holder decrypt with that key only. It does not encrypt. It is worth what the key's policy leaves to IAM: all of it with the default policy and with policy\_statements, and with a policy of your own only what that policy gives the account. Only for keys with key\_usage ENCRYPT\_DECRYPT. Known after the first apply. |
 | <a name="output_key_ids"></a> [key\_ids](#output\_key\_ids) | Map of key name to the key id. |
 | <a name="output_kms_keys"></a> [kms\_keys](#output\_kms\_keys) | The full aws\_kms\_key resources, keyed by name. |
 | <a name="output_regions"></a> [regions](#output\_regions) | Map of key name to the region it is in. |
 | <a name="output_rotation_enabled"></a> [rotation\_enabled](#output\_rotation\_enabled) | Map of key name to whether the key rotates. |
 | <a name="output_tags"></a> [tags](#output\_tags) | Map of key name to its tags. |
+| <a name="output_use_policy_json_by_key"></a> [use\_policy\_json\_by\_key](#output\_use\_policy\_json\_by\_key) | Map of key name to an IAM policy, as JSON, that lets its holder encrypt and decrypt with that key only, and make data keys with it when it is symmetric. It does not manage the key, re-encrypt or create grants. It is worth what the key's policy leaves to IAM: all of it with the default policy and with policy\_statements, and with a policy of your own only what that policy gives the account. Only for keys with key\_usage ENCRYPT\_DECRYPT. Known after the first apply. |
 <!-- END_TF_DOCS -->
