@@ -109,7 +109,7 @@ module "kms" {
         }]
 
         conditions = [{
-          test     = "ArnLike"
+          test     = "StringLike"
           variable = "kms:EncryptionContext:aws:logs:arn"
           values   = ["arn:aws:logs:${local.region}:${data.aws_caller_identity.current.account_id}:log-group:*"]
         }]
